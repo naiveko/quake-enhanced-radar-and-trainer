@@ -1,0 +1,847 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CheatTable CheatEngineTableVersion="46">
+  <CheatEntries>
+    <CheatEntry>
+      <ID>0</ID>
+      <Description>"Quake Enhanced（64 位重制版）修改器"</Description>
+      <Color>0000C0</Color>
+      <GroupHeader>1</GroupHeader>
+      <CheatEntries>
+        <CheatEntry>
+          <ID>1</ID>
+          <Description>"★ 一键应用并锁定（满血200 / 满甲200 / 满弹）"</Description>
+          <VariableType>Auto Assembler Script</VariableType>
+          <AssemblerScript>[ENABLE]
+{$lua}
+if syntaxcheck then return end
+local NAMES = {
+  "生命值（Health）",
+  "护甲值（Armor）",
+  "护甲吸收率（Armortype，0.8=红甲）",
+  "霰弹（Shells）",
+  "钉弹（Nails）",
+  "火箭弹（Rockets）",
+  "电池弹（Cells）",
+}
+local function setLocks(state)
+  local al = getAddressList()
+  for _, name in ipairs(NAMES) do
+    local rec = al.getMemoryRecordByDescription(name)
+    if rec then rec.Active = state end
+  end
+end
+local function applyValues()
+  local m = getAddressSafe("quake_x64_steam.exe")
+  if getOpenedProcessID() == 0 or not m then
+    if not openProcess("quake_x64_steam.exe") then
+      error("未找到 quake_x64_steam.exe，请先启动游戏并进入关卡。")
+    end
+    m = getAddressSafe("quake_x64_steam.exe")
+  end
+  if not m then error("未能取得 quake_x64_steam.exe 的模块基址。") end
+
+  local slot = m + 0x16BC1E0
+  local ok, origin = pcall(readPointer, slot)
+  if not ok or not origin or origin == 0 then
+    error("静态基址槽为空：请先进入一个关卡，再激活本项。")
+  end
+  local okh, health = pcall(readFloat, origin + 0x98)
+  if not okh or not health or health ~= health or health &lt;= 0 or health &gt; 100000 then
+    error("玩家实体指针校验失败：请进入关卡后重试。")
+  end
+
+  local function wf(off, val)
+    if not writeFloat(origin + off, val) then
+      error(string.format("写入失败：偏移 0x%X", off))
+    end
+  end
+
+  -- 基础状态
+  wf(0x98, 200)            -- health
+  wf(0x120, 200)           -- armorvalue
+  wf(0x11C, 0.8)           -- armortype: red armor absorption
+
+  -- items 是“以 float32 存储的整数位掩码”，不是普通整数。
+  local okI, itemsF = pcall(readFloat, origin + 0xC0)
+  local items = 0
+  if okI and itemsF and itemsF == itemsF and itemsF &gt; 0 and itemsF &lt; 16777216 then
+    items = math.floor(itemsF + 0.5)
+  end
+  wf(0xC0, bOr(items, 0x80FFFF))   -- standard 7 + super axe + laser cannon + 4 ammo types + 3 armor bits
+
+  -- 四类弹药（Quake 上限）
+  wf(0xB0, 100)            -- ammo_shells
+  wf(0xB4, 200)            -- ammo_nails
+  wf(0xB8, 100)            -- ammo_rockets
+  wf(0xBC, 300)            -- ammo_cells
+
+  -- 按当前武器同步 HUD 的 currentammo
+  local okW, wfVal = pcall(readFloat, origin + 0xA0)
+  local weapon = okW and wfVal and math.floor(wfVal + 0.5) or 0
+  local cur = nil
+  if weapon == 1 or weapon == 2 then cur = 100
+  elseif weapon == 4 or weapon == 8 then cur = 200
+  elseif weapon == 16 or weapon == 32 then cur = 100
+  elseif weapon == 64 or weapon == 128 or weapon == 8388608 then cur = 300 end
+  if cur then wf(0xAC, cur) end
+
+  setLocks(true)
+end
+applyValues()
+{$asm}
+[DISABLE]
+{$lua}
+if syntaxcheck then return end
+local NAMES = {
+  "生命值（Health）",
+  "护甲值（Armor）",
+  "护甲吸收率（Armortype，0.8=红甲）",
+  "霰弹（Shells）",
+  "钉弹（Nails）",
+  "火箭弹（Rockets）",
+  "电池弹（Cells）",
+}
+local al = getAddressList()
+for _, name in ipairs(NAMES) do
+  local rec = al.getMemoryRecordByDescription(name)
+  if rec then rec.Active = false end
+end
+{$asm}
+</AssemblerScript>
+        </CheatEntry>
+        <CheatEntry>
+          <ID>2</ID>
+          <Description>"② 武器解锁：勾选 = 持续授予对应 items 位（不锁血甲，含 Dawn of the Machine）"</Description>
+          <Color>0000C0</Color>
+          <GroupHeader>1</GroupHeader>
+          <CheatEntries>
+            <CheatEntry>
+              <ID>3</ID>
+              <Description>"★ 解锁全部武器并保持（items |= 0x8010FF，含 Dawn 新武器）"</Description>
+              <VariableType>Auto Assembler Script</VariableType>
+              <AssemblerScript>[ENABLE]
+{$lua}
+if syntaxcheck then return end
+local BIT = 0x8010FF
+local KEY = "all"
+local function apply()
+  local m = getAddressSafe("quake_x64_steam.exe")
+  if not m or getOpenedProcessID() == 0 then return false end
+  local okp, origin = pcall(readPointer, m + 0x16BC1E0)
+  if not okp or not origin or origin == 0 then return false end
+  local okh, h = pcall(readFloat, origin + 0x98)
+  if not okh or not h or h ~= h or h &lt;= 0 or h &gt; 100000 then return false end
+  local okI, itemsF = pcall(readFloat, origin + 0xC0)
+  if not okI or not itemsF or itemsF ~= itemsF or itemsF &lt; 0 or itemsF &gt; 16777216 then return false end
+  local items = math.floor(itemsF + 0.5)
+  if bAnd(items, BIT) == BIT then return true end
+  local okw, res = pcall(writeFloat, origin + 0xC0, bOr(items, BIT))
+  return okw and res and true or false
+end
+local m = getAddressSafe("quake_x64_steam.exe")
+if getOpenedProcessID() == 0 or not m then
+  if not openProcess("quake_x64_steam.exe") then error("未找到 quake_x64_steam.exe，请先启动游戏并进入关卡。") end
+  m = getAddressSafe("quake_x64_steam.exe")
+end
+if not m then error("未能取得模块基址。") end
+local origin = readPointer(m + 0x16BC1E0)
+if not origin or origin == 0 then error("静态基址槽为空：请先进入关卡，再勾选本项。") end
+if not apply() then error("写入 items 失败：请确认玩家实体有效。") end
+local reg = _G.__quake_weapon_unlock_timers
+if not reg then reg = {}; _G.__quake_weapon_unlock_timers = reg end
+if reg[KEY] then
+  reg[KEY].Enabled = false
+  if reg[KEY].destroy then reg[KEY].destroy() end
+  reg[KEY] = nil
+end
+local t = createTimer(nil, true)
+t.Interval = 250
+t.OnTimer = function() apply() end
+t.Enabled = true
+reg[KEY] = t
+{$asm}
+[DISABLE]
+{$lua}
+if syntaxcheck then return end
+local KEY = "all"
+local reg = _G.__quake_weapon_unlock_timers
+if reg and reg[KEY] then
+  reg[KEY].Enabled = false
+  if reg[KEY].destroy then reg[KEY].destroy() end
+  reg[KEY] = nil
+end
+{$asm}
+</AssemblerScript>
+            </CheatEntry>
+            <CheatEntry>
+              <ID>4</ID>
+              <Description>"武器：霰弹枪 Shotgun（0x0001）"</Description>
+              <VariableType>Auto Assembler Script</VariableType>
+              <AssemblerScript>[ENABLE]
+{$lua}
+if syntaxcheck then return end
+local BIT = 0x0001
+local KEY = "w0001"
+local function apply()
+  local m = getAddressSafe("quake_x64_steam.exe")
+  if not m or getOpenedProcessID() == 0 then return false end
+  local okp, origin = pcall(readPointer, m + 0x16BC1E0)
+  if not okp or not origin or origin == 0 then return false end
+  local okh, h = pcall(readFloat, origin + 0x98)
+  if not okh or not h or h ~= h or h &lt;= 0 or h &gt; 100000 then return false end
+  local okI, itemsF = pcall(readFloat, origin + 0xC0)
+  if not okI or not itemsF or itemsF ~= itemsF or itemsF &lt; 0 or itemsF &gt; 16777216 then return false end
+  local items = math.floor(itemsF + 0.5)
+  if bAnd(items, BIT) == BIT then return true end
+  local okw, res = pcall(writeFloat, origin + 0xC0, bOr(items, BIT))
+  return okw and res and true or false
+end
+local m = getAddressSafe("quake_x64_steam.exe")
+if getOpenedProcessID() == 0 or not m then
+  if not openProcess("quake_x64_steam.exe") then error("未找到 quake_x64_steam.exe，请先启动游戏并进入关卡。") end
+  m = getAddressSafe("quake_x64_steam.exe")
+end
+if not m then error("未能取得模块基址。") end
+local origin = readPointer(m + 0x16BC1E0)
+if not origin or origin == 0 then error("静态基址槽为空：请先进入关卡，再勾选本项。") end
+if not apply() then error("写入 items 失败：请确认玩家实体有效。") end
+local reg = _G.__quake_weapon_unlock_timers
+if not reg then reg = {}; _G.__quake_weapon_unlock_timers = reg end
+if reg[KEY] then
+  reg[KEY].Enabled = false
+  if reg[KEY].destroy then reg[KEY].destroy() end
+  reg[KEY] = nil
+end
+local t = createTimer(nil, true)
+t.Interval = 250
+t.OnTimer = function() apply() end
+t.Enabled = true
+reg[KEY] = t
+{$asm}
+[DISABLE]
+{$lua}
+if syntaxcheck then return end
+local KEY = "w0001"
+local reg = _G.__quake_weapon_unlock_timers
+if reg and reg[KEY] then
+  reg[KEY].Enabled = false
+  if reg[KEY].destroy then reg[KEY].destroy() end
+  reg[KEY] = nil
+end
+{$asm}
+</AssemblerScript>
+            </CheatEntry>
+            <CheatEntry>
+              <ID>5</ID>
+              <Description>"武器：双管霰弹 Super Shotgun（0x0002）"</Description>
+              <VariableType>Auto Assembler Script</VariableType>
+              <AssemblerScript>[ENABLE]
+{$lua}
+if syntaxcheck then return end
+local BIT = 0x0002
+local KEY = "w0002"
+local function apply()
+  local m = getAddressSafe("quake_x64_steam.exe")
+  if not m or getOpenedProcessID() == 0 then return false end
+  local okp, origin = pcall(readPointer, m + 0x16BC1E0)
+  if not okp or not origin or origin == 0 then return false end
+  local okh, h = pcall(readFloat, origin + 0x98)
+  if not okh or not h or h ~= h or h &lt;= 0 or h &gt; 100000 then return false end
+  local okI, itemsF = pcall(readFloat, origin + 0xC0)
+  if not okI or not itemsF or itemsF ~= itemsF or itemsF &lt; 0 or itemsF &gt; 16777216 then return false end
+  local items = math.floor(itemsF + 0.5)
+  if bAnd(items, BIT) == BIT then return true end
+  local okw, res = pcall(writeFloat, origin + 0xC0, bOr(items, BIT))
+  return okw and res and true or false
+end
+local m = getAddressSafe("quake_x64_steam.exe")
+if getOpenedProcessID() == 0 or not m then
+  if not openProcess("quake_x64_steam.exe") then error("未找到 quake_x64_steam.exe，请先启动游戏并进入关卡。") end
+  m = getAddressSafe("quake_x64_steam.exe")
+end
+if not m then error("未能取得模块基址。") end
+local origin = readPointer(m + 0x16BC1E0)
+if not origin or origin == 0 then error("静态基址槽为空：请先进入关卡，再勾选本项。") end
+if not apply() then error("写入 items 失败：请确认玩家实体有效。") end
+local reg = _G.__quake_weapon_unlock_timers
+if not reg then reg = {}; _G.__quake_weapon_unlock_timers = reg end
+if reg[KEY] then
+  reg[KEY].Enabled = false
+  if reg[KEY].destroy then reg[KEY].destroy() end
+  reg[KEY] = nil
+end
+local t = createTimer(nil, true)
+t.Interval = 250
+t.OnTimer = function() apply() end
+t.Enabled = true
+reg[KEY] = t
+{$asm}
+[DISABLE]
+{$lua}
+if syntaxcheck then return end
+local KEY = "w0002"
+local reg = _G.__quake_weapon_unlock_timers
+if reg and reg[KEY] then
+  reg[KEY].Enabled = false
+  if reg[KEY].destroy then reg[KEY].destroy() end
+  reg[KEY] = nil
+end
+{$asm}
+</AssemblerScript>
+            </CheatEntry>
+            <CheatEntry>
+              <ID>6</ID>
+              <Description>"武器：钉枪 Nailgun（0x0004）"</Description>
+              <VariableType>Auto Assembler Script</VariableType>
+              <AssemblerScript>[ENABLE]
+{$lua}
+if syntaxcheck then return end
+local BIT = 0x0004
+local KEY = "w0004"
+local function apply()
+  local m = getAddressSafe("quake_x64_steam.exe")
+  if not m or getOpenedProcessID() == 0 then return false end
+  local okp, origin = pcall(readPointer, m + 0x16BC1E0)
+  if not okp or not origin or origin == 0 then return false end
+  local okh, h = pcall(readFloat, origin + 0x98)
+  if not okh or not h or h ~= h or h &lt;= 0 or h &gt; 100000 then return false end
+  local okI, itemsF = pcall(readFloat, origin + 0xC0)
+  if not okI or not itemsF or itemsF ~= itemsF or itemsF &lt; 0 or itemsF &gt; 16777216 then return false end
+  local items = math.floor(itemsF + 0.5)
+  if bAnd(items, BIT) == BIT then return true end
+  local okw, res = pcall(writeFloat, origin + 0xC0, bOr(items, BIT))
+  return okw and res and true or false
+end
+local m = getAddressSafe("quake_x64_steam.exe")
+if getOpenedProcessID() == 0 or not m then
+  if not openProcess("quake_x64_steam.exe") then error("未找到 quake_x64_steam.exe，请先启动游戏并进入关卡。") end
+  m = getAddressSafe("quake_x64_steam.exe")
+end
+if not m then error("未能取得模块基址。") end
+local origin = readPointer(m + 0x16BC1E0)
+if not origin or origin == 0 then error("静态基址槽为空：请先进入关卡，再勾选本项。") end
+if not apply() then error("写入 items 失败：请确认玩家实体有效。") end
+local reg = _G.__quake_weapon_unlock_timers
+if not reg then reg = {}; _G.__quake_weapon_unlock_timers = reg end
+if reg[KEY] then
+  reg[KEY].Enabled = false
+  if reg[KEY].destroy then reg[KEY].destroy() end
+  reg[KEY] = nil
+end
+local t = createTimer(nil, true)
+t.Interval = 250
+t.OnTimer = function() apply() end
+t.Enabled = true
+reg[KEY] = t
+{$asm}
+[DISABLE]
+{$lua}
+if syntaxcheck then return end
+local KEY = "w0004"
+local reg = _G.__quake_weapon_unlock_timers
+if reg and reg[KEY] then
+  reg[KEY].Enabled = false
+  if reg[KEY].destroy then reg[KEY].destroy() end
+  reg[KEY] = nil
+end
+{$asm}
+</AssemblerScript>
+            </CheatEntry>
+            <CheatEntry>
+              <ID>7</ID>
+              <Description>"武器：超级钉枪 Super Nailgun（0x0008）"</Description>
+              <VariableType>Auto Assembler Script</VariableType>
+              <AssemblerScript>[ENABLE]
+{$lua}
+if syntaxcheck then return end
+local BIT = 0x0008
+local KEY = "w0008"
+local function apply()
+  local m = getAddressSafe("quake_x64_steam.exe")
+  if not m or getOpenedProcessID() == 0 then return false end
+  local okp, origin = pcall(readPointer, m + 0x16BC1E0)
+  if not okp or not origin or origin == 0 then return false end
+  local okh, h = pcall(readFloat, origin + 0x98)
+  if not okh or not h or h ~= h or h &lt;= 0 or h &gt; 100000 then return false end
+  local okI, itemsF = pcall(readFloat, origin + 0xC0)
+  if not okI or not itemsF or itemsF ~= itemsF or itemsF &lt; 0 or itemsF &gt; 16777216 then return false end
+  local items = math.floor(itemsF + 0.5)
+  if bAnd(items, BIT) == BIT then return true end
+  local okw, res = pcall(writeFloat, origin + 0xC0, bOr(items, BIT))
+  return okw and res and true or false
+end
+local m = getAddressSafe("quake_x64_steam.exe")
+if getOpenedProcessID() == 0 or not m then
+  if not openProcess("quake_x64_steam.exe") then error("未找到 quake_x64_steam.exe，请先启动游戏并进入关卡。") end
+  m = getAddressSafe("quake_x64_steam.exe")
+end
+if not m then error("未能取得模块基址。") end
+local origin = readPointer(m + 0x16BC1E0)
+if not origin or origin == 0 then error("静态基址槽为空：请先进入关卡，再勾选本项。") end
+if not apply() then error("写入 items 失败：请确认玩家实体有效。") end
+local reg = _G.__quake_weapon_unlock_timers
+if not reg then reg = {}; _G.__quake_weapon_unlock_timers = reg end
+if reg[KEY] then
+  reg[KEY].Enabled = false
+  if reg[KEY].destroy then reg[KEY].destroy() end
+  reg[KEY] = nil
+end
+local t = createTimer(nil, true)
+t.Interval = 250
+t.OnTimer = function() apply() end
+t.Enabled = true
+reg[KEY] = t
+{$asm}
+[DISABLE]
+{$lua}
+if syntaxcheck then return end
+local KEY = "w0008"
+local reg = _G.__quake_weapon_unlock_timers
+if reg and reg[KEY] then
+  reg[KEY].Enabled = false
+  if reg[KEY].destroy then reg[KEY].destroy() end
+  reg[KEY] = nil
+end
+{$asm}
+</AssemblerScript>
+            </CheatEntry>
+            <CheatEntry>
+              <ID>8</ID>
+              <Description>"武器：榴弹发射器 Grenade Launcher（0x0010）"</Description>
+              <VariableType>Auto Assembler Script</VariableType>
+              <AssemblerScript>[ENABLE]
+{$lua}
+if syntaxcheck then return end
+local BIT = 0x0010
+local KEY = "w0010"
+local function apply()
+  local m = getAddressSafe("quake_x64_steam.exe")
+  if not m or getOpenedProcessID() == 0 then return false end
+  local okp, origin = pcall(readPointer, m + 0x16BC1E0)
+  if not okp or not origin or origin == 0 then return false end
+  local okh, h = pcall(readFloat, origin + 0x98)
+  if not okh or not h or h ~= h or h &lt;= 0 or h &gt; 100000 then return false end
+  local okI, itemsF = pcall(readFloat, origin + 0xC0)
+  if not okI or not itemsF or itemsF ~= itemsF or itemsF &lt; 0 or itemsF &gt; 16777216 then return false end
+  local items = math.floor(itemsF + 0.5)
+  if bAnd(items, BIT) == BIT then return true end
+  local okw, res = pcall(writeFloat, origin + 0xC0, bOr(items, BIT))
+  return okw and res and true or false
+end
+local m = getAddressSafe("quake_x64_steam.exe")
+if getOpenedProcessID() == 0 or not m then
+  if not openProcess("quake_x64_steam.exe") then error("未找到 quake_x64_steam.exe，请先启动游戏并进入关卡。") end
+  m = getAddressSafe("quake_x64_steam.exe")
+end
+if not m then error("未能取得模块基址。") end
+local origin = readPointer(m + 0x16BC1E0)
+if not origin or origin == 0 then error("静态基址槽为空：请先进入关卡，再勾选本项。") end
+if not apply() then error("写入 items 失败：请确认玩家实体有效。") end
+local reg = _G.__quake_weapon_unlock_timers
+if not reg then reg = {}; _G.__quake_weapon_unlock_timers = reg end
+if reg[KEY] then
+  reg[KEY].Enabled = false
+  if reg[KEY].destroy then reg[KEY].destroy() end
+  reg[KEY] = nil
+end
+local t = createTimer(nil, true)
+t.Interval = 250
+t.OnTimer = function() apply() end
+t.Enabled = true
+reg[KEY] = t
+{$asm}
+[DISABLE]
+{$lua}
+if syntaxcheck then return end
+local KEY = "w0010"
+local reg = _G.__quake_weapon_unlock_timers
+if reg and reg[KEY] then
+  reg[KEY].Enabled = false
+  if reg[KEY].destroy then reg[KEY].destroy() end
+  reg[KEY] = nil
+end
+{$asm}
+</AssemblerScript>
+            </CheatEntry>
+            <CheatEntry>
+              <ID>9</ID>
+              <Description>"武器：火箭筒 Rocket Launcher（0x0020）"</Description>
+              <VariableType>Auto Assembler Script</VariableType>
+              <AssemblerScript>[ENABLE]
+{$lua}
+if syntaxcheck then return end
+local BIT = 0x0020
+local KEY = "w0020"
+local function apply()
+  local m = getAddressSafe("quake_x64_steam.exe")
+  if not m or getOpenedProcessID() == 0 then return false end
+  local okp, origin = pcall(readPointer, m + 0x16BC1E0)
+  if not okp or not origin or origin == 0 then return false end
+  local okh, h = pcall(readFloat, origin + 0x98)
+  if not okh or not h or h ~= h or h &lt;= 0 or h &gt; 100000 then return false end
+  local okI, itemsF = pcall(readFloat, origin + 0xC0)
+  if not okI or not itemsF or itemsF ~= itemsF or itemsF &lt; 0 or itemsF &gt; 16777216 then return false end
+  local items = math.floor(itemsF + 0.5)
+  if bAnd(items, BIT) == BIT then return true end
+  local okw, res = pcall(writeFloat, origin + 0xC0, bOr(items, BIT))
+  return okw and res and true or false
+end
+local m = getAddressSafe("quake_x64_steam.exe")
+if getOpenedProcessID() == 0 or not m then
+  if not openProcess("quake_x64_steam.exe") then error("未找到 quake_x64_steam.exe，请先启动游戏并进入关卡。") end
+  m = getAddressSafe("quake_x64_steam.exe")
+end
+if not m then error("未能取得模块基址。") end
+local origin = readPointer(m + 0x16BC1E0)
+if not origin or origin == 0 then error("静态基址槽为空：请先进入关卡，再勾选本项。") end
+if not apply() then error("写入 items 失败：请确认玩家实体有效。") end
+local reg = _G.__quake_weapon_unlock_timers
+if not reg then reg = {}; _G.__quake_weapon_unlock_timers = reg end
+if reg[KEY] then
+  reg[KEY].Enabled = false
+  if reg[KEY].destroy then reg[KEY].destroy() end
+  reg[KEY] = nil
+end
+local t = createTimer(nil, true)
+t.Interval = 250
+t.OnTimer = function() apply() end
+t.Enabled = true
+reg[KEY] = t
+{$asm}
+[DISABLE]
+{$lua}
+if syntaxcheck then return end
+local KEY = "w0020"
+local reg = _G.__quake_weapon_unlock_timers
+if reg and reg[KEY] then
+  reg[KEY].Enabled = false
+  if reg[KEY].destroy then reg[KEY].destroy() end
+  reg[KEY] = nil
+end
+{$asm}
+</AssemblerScript>
+            </CheatEntry>
+            <CheatEntry>
+              <ID>10</ID>
+              <Description>"武器：雷电枪 Lightning Gun（0x0040）"</Description>
+              <VariableType>Auto Assembler Script</VariableType>
+              <AssemblerScript>[ENABLE]
+{$lua}
+if syntaxcheck then return end
+local BIT = 0x0040
+local KEY = "w0040"
+local function apply()
+  local m = getAddressSafe("quake_x64_steam.exe")
+  if not m or getOpenedProcessID() == 0 then return false end
+  local okp, origin = pcall(readPointer, m + 0x16BC1E0)
+  if not okp or not origin or origin == 0 then return false end
+  local okh, h = pcall(readFloat, origin + 0x98)
+  if not okh or not h or h ~= h or h &lt;= 0 or h &gt; 100000 then return false end
+  local okI, itemsF = pcall(readFloat, origin + 0xC0)
+  if not okI or not itemsF or itemsF ~= itemsF or itemsF &lt; 0 or itemsF &gt; 16777216 then return false end
+  local items = math.floor(itemsF + 0.5)
+  if bAnd(items, BIT) == BIT then return true end
+  local okw, res = pcall(writeFloat, origin + 0xC0, bOr(items, BIT))
+  return okw and res and true or false
+end
+local m = getAddressSafe("quake_x64_steam.exe")
+if getOpenedProcessID() == 0 or not m then
+  if not openProcess("quake_x64_steam.exe") then error("未找到 quake_x64_steam.exe，请先启动游戏并进入关卡。") end
+  m = getAddressSafe("quake_x64_steam.exe")
+end
+if not m then error("未能取得模块基址。") end
+local origin = readPointer(m + 0x16BC1E0)
+if not origin or origin == 0 then error("静态基址槽为空：请先进入关卡，再勾选本项。") end
+if not apply() then error("写入 items 失败：请确认玩家实体有效。") end
+local reg = _G.__quake_weapon_unlock_timers
+if not reg then reg = {}; _G.__quake_weapon_unlock_timers = reg end
+if reg[KEY] then
+  reg[KEY].Enabled = false
+  if reg[KEY].destroy then reg[KEY].destroy() end
+  reg[KEY] = nil
+end
+local t = createTimer(nil, true)
+t.Interval = 250
+t.OnTimer = function() apply() end
+t.Enabled = true
+reg[KEY] = t
+{$asm}
+[DISABLE]
+{$lua}
+if syntaxcheck then return end
+local KEY = "w0040"
+local reg = _G.__quake_weapon_unlock_timers
+if reg and reg[KEY] then
+  reg[KEY].Enabled = false
+  if reg[KEY].destroy then reg[KEY].destroy() end
+  reg[KEY] = nil
+end
+{$asm}
+</AssemblerScript>
+            </CheatEntry>
+            <CheatEntry>
+              <ID>11</ID>
+              <Description>"武器：超级斧 Super Axe / Mjolnir（0x0080，Dawn of the Machine）"</Description>
+              <VariableType>Auto Assembler Script</VariableType>
+              <AssemblerScript>[ENABLE]
+{$lua}
+if syntaxcheck then return end
+local BIT = 0x0080
+local KEY = "w0080"
+local function apply()
+  local m = getAddressSafe("quake_x64_steam.exe")
+  if not m or getOpenedProcessID() == 0 then return false end
+  local okp, origin = pcall(readPointer, m + 0x16BC1E0)
+  if not okp or not origin or origin == 0 then return false end
+  local okh, h = pcall(readFloat, origin + 0x98)
+  if not okh or not h or h ~= h or h &lt;= 0 or h &gt; 100000 then return false end
+  local okI, itemsF = pcall(readFloat, origin + 0xC0)
+  if not okI or not itemsF or itemsF ~= itemsF or itemsF &lt; 0 or itemsF &gt; 16777216 then return false end
+  local items = math.floor(itemsF + 0.5)
+  if bAnd(items, BIT) == BIT then return true end
+  local okw, res = pcall(writeFloat, origin + 0xC0, bOr(items, BIT))
+  return okw and res and true or false
+end
+local m = getAddressSafe("quake_x64_steam.exe")
+if getOpenedProcessID() == 0 or not m then
+  if not openProcess("quake_x64_steam.exe") then error("未找到 quake_x64_steam.exe，请先启动游戏并进入关卡。") end
+  m = getAddressSafe("quake_x64_steam.exe")
+end
+if not m then error("未能取得模块基址。") end
+local origin = readPointer(m + 0x16BC1E0)
+if not origin or origin == 0 then error("静态基址槽为空：请先进入关卡，再勾选本项。") end
+if not apply() then error("写入 items 失败：请确认玩家实体有效。") end
+local reg = _G.__quake_weapon_unlock_timers
+if not reg then reg = {}; _G.__quake_weapon_unlock_timers = reg end
+if reg[KEY] then
+  reg[KEY].Enabled = false
+  if reg[KEY].destroy then reg[KEY].destroy() end
+  reg[KEY] = nil
+end
+local t = createTimer(nil, true)
+t.Interval = 250
+t.OnTimer = function() apply() end
+t.Enabled = true
+reg[KEY] = t
+{$asm}
+[DISABLE]
+{$lua}
+if syntaxcheck then return end
+local KEY = "w0080"
+local reg = _G.__quake_weapon_unlock_timers
+if reg and reg[KEY] then
+  reg[KEY].Enabled = false
+  if reg[KEY].destroy then reg[KEY].destroy() end
+  reg[KEY] = nil
+end
+{$asm}
+</AssemblerScript>
+            </CheatEntry>
+            <CheatEntry>
+              <ID>12</ID>
+              <Description>"武器：激光炮 Laser Cannon（0x800000，Dawn of the Machine）"</Description>
+              <VariableType>Auto Assembler Script</VariableType>
+              <AssemblerScript>[ENABLE]
+{$lua}
+if syntaxcheck then return end
+local BIT = 0x800000
+local KEY = "w800000"
+local function apply()
+  local m = getAddressSafe("quake_x64_steam.exe")
+  if not m or getOpenedProcessID() == 0 then return false end
+  local okp, origin = pcall(readPointer, m + 0x16BC1E0)
+  if not okp or not origin or origin == 0 then return false end
+  local okh, h = pcall(readFloat, origin + 0x98)
+  if not okh or not h or h ~= h or h &lt;= 0 or h &gt; 100000 then return false end
+  local okI, itemsF = pcall(readFloat, origin + 0xC0)
+  if not okI or not itemsF or itemsF ~= itemsF or itemsF &lt; 0 or itemsF &gt; 16777216 then return false end
+  local items = math.floor(itemsF + 0.5)
+  if bAnd(items, BIT) == BIT then return true end
+  local okw, res = pcall(writeFloat, origin + 0xC0, bOr(items, BIT))
+  return okw and res and true or false
+end
+local m = getAddressSafe("quake_x64_steam.exe")
+if getOpenedProcessID() == 0 or not m then
+  if not openProcess("quake_x64_steam.exe") then error("未找到 quake_x64_steam.exe，请先启动游戏并进入关卡。") end
+  m = getAddressSafe("quake_x64_steam.exe")
+end
+if not m then error("未能取得模块基址。") end
+local origin = readPointer(m + 0x16BC1E0)
+if not origin or origin == 0 then error("静态基址槽为空：请先进入关卡，再勾选本项。") end
+if not apply() then error("写入 items 失败：请确认玩家实体有效。") end
+local reg = _G.__quake_weapon_unlock_timers
+if not reg then reg = {}; _G.__quake_weapon_unlock_timers = reg end
+if reg[KEY] then
+  reg[KEY].Enabled = false
+  if reg[KEY].destroy then reg[KEY].destroy() end
+  reg[KEY] = nil
+end
+local t = createTimer(nil, true)
+t.Interval = 250
+t.OnTimer = function() apply() end
+t.Enabled = true
+reg[KEY] = t
+{$asm}
+[DISABLE]
+{$lua}
+if syntaxcheck then return end
+local KEY = "w800000"
+local reg = _G.__quake_weapon_unlock_timers
+if reg and reg[KEY] then
+  reg[KEY].Enabled = false
+  if reg[KEY].destroy then reg[KEY].destroy() end
+  reg[KEY] = nil
+end
+{$asm}
+</AssemblerScript>
+            </CheatEntry>
+          </CheatEntries>
+        </CheatEntry>
+        <CheatEntry>
+          <ID>13</ID>
+          <Description>"③ 状态：勾选左侧方框 = 锁定该数值"</Description>
+          <Color>0000C0</Color>
+          <GroupHeader>1</GroupHeader>
+          <CheatEntries>
+            <CheatEntry>
+              <ID>14</ID>
+              <Description>"生命值（Health）"</Description>
+              <VariableType>Float</VariableType>
+              <Address>"quake_x64_steam.exe"+16BC1E0</Address>
+              <Offsets>
+                <Offset>98</Offset>
+              </Offsets>
+            </CheatEntry>
+            <CheatEntry>
+              <ID>15</ID>
+              <Description>"护甲值（Armor）"</Description>
+              <VariableType>Float</VariableType>
+              <Address>"quake_x64_steam.exe"+16BC1E0</Address>
+              <Offsets>
+                <Offset>120</Offset>
+              </Offsets>
+            </CheatEntry>
+            <CheatEntry>
+              <ID>16</ID>
+              <Description>"护甲吸收率（Armortype，0.8=红甲）"</Description>
+              <VariableType>Float</VariableType>
+              <Address>"quake_x64_steam.exe"+16BC1E0</Address>
+              <Offsets>
+                <Offset>11C</Offset>
+              </Offsets>
+            </CheatEntry>
+          </CheatEntries>
+        </CheatEntry>
+        <CheatEntry>
+          <ID>17</ID>
+          <Description>"④ 四类弹药：勾选左侧方框 = 无限（不会扣减）"</Description>
+          <Color>0000C0</Color>
+          <GroupHeader>1</GroupHeader>
+          <CheatEntries>
+            <CheatEntry>
+              <ID>18</ID>
+              <Description>"霰弹（Shells）"</Description>
+              <VariableType>Float</VariableType>
+              <Address>"quake_x64_steam.exe"+16BC1E0</Address>
+              <Offsets>
+                <Offset>B0</Offset>
+              </Offsets>
+            </CheatEntry>
+            <CheatEntry>
+              <ID>19</ID>
+              <Description>"钉弹（Nails）"</Description>
+              <VariableType>Float</VariableType>
+              <Address>"quake_x64_steam.exe"+16BC1E0</Address>
+              <Offsets>
+                <Offset>B4</Offset>
+              </Offsets>
+            </CheatEntry>
+            <CheatEntry>
+              <ID>20</ID>
+              <Description>"火箭弹（Rockets）"</Description>
+              <VariableType>Float</VariableType>
+              <Address>"quake_x64_steam.exe"+16BC1E0</Address>
+              <Offsets>
+                <Offset>B8</Offset>
+              </Offsets>
+            </CheatEntry>
+            <CheatEntry>
+              <ID>21</ID>
+              <Description>"电池弹（Cells）"</Description>
+              <VariableType>Float</VariableType>
+              <Address>"quake_x64_steam.exe"+16BC1E0</Address>
+              <Offsets>
+                <Offset>BC</Offset>
+              </Offsets>
+            </CheatEntry>
+          </CheatEntries>
+        </CheatEntry>
+        <CheatEntry>
+          <ID>22</ID>
+          <Description>"⑤ 进阶：可直接改数值，一般不需要冻结"</Description>
+          <Color>0000C0</Color>
+          <GroupHeader>1</GroupHeader>
+          <CheatEntries>
+            <CheatEntry>
+              <ID>23</ID>
+              <Description>"当前武器弹药（HUD 显示值）"</Description>
+              <VariableType>Float</VariableType>
+              <Address>"quake_x64_steam.exe"+16BC1E0</Address>
+              <Offsets>
+                <Offset>AC</Offset>
+              </Offsets>
+            </CheatEntry>
+            <CheatEntry>
+              <ID>24</ID>
+              <Description>"当前武器 ID（weapon）"</Description>
+              <VariableType>Float</VariableType>
+              <Address>"quake_x64_steam.exe"+16BC1E0</Address>
+              <Offsets>
+                <Offset>A0</Offset>
+              </Offsets>
+            </CheatEntry>
+            <CheatEntry>
+              <ID>25</ID>
+              <Description>"物品/武器/护甲位掩码（items，务必按 Float）"</Description>
+              <VariableType>Float</VariableType>
+              <Address>"quake_x64_steam.exe"+16BC1E0</Address>
+              <Offsets>
+                <Offset>C0</Offset>
+              </Offsets>
+            </CheatEntry>
+            <CheatEntry>
+              <ID>26</ID>
+              <Description>"最大生命（max_health）"</Description>
+              <VariableType>Float</VariableType>
+              <Address>"quake_x64_steam.exe"+16BC1E0</Address>
+              <Offsets>
+                <Offset>114</Offset>
+              </Offsets>
+            </CheatEntry>
+          </CheatEntries>
+        </CheatEntry>
+        <CheatEntry>
+          <ID>27</ID>
+          <Description>"⑥ 静态基址链（只读参考）"</Description>
+          <Color>0000C0</Color>
+          <GroupHeader>1</GroupHeader>
+          <CheatEntries>
+            <CheatEntry>
+              <ID>28</ID>
+              <Description>"静态基址槽：[quake_x64_steam.exe+16BC1E0] → 玩家 origin_x（8字节指针）"</Description>
+              <VariableType>8 Bytes</VariableType>
+              <Address>"quake_x64_steam.exe"+16BC1E0</Address>
+            </CheatEntry>
+            <CheatEntry>
+              <ID>29</ID>
+              <Description>"备用指针槽：[quake_x64_steam.exe+16BC1E8] → 玩家 velocity_x"</Description>
+              <VariableType>8 Bytes</VariableType>
+              <Address>"quake_x64_steam.exe"+16BC1E8</Address>
+            </CheatEntry>
+          </CheatEntries>
+        </CheatEntry>
+      </CheatEntries>
+    </CheatEntry>
+  </CheatEntries>
+  <UserdefinedSymbols/>
+</CheatTable>
