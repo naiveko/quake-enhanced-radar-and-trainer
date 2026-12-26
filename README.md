@@ -4,6 +4,7 @@
 
 - **外部雷达 Mod**：透明置顶覆盖层，实时指引距离玩家最近的敌人、按固定队列逐个发现的秘密地点，以及按关卡阶段推进的钥匙 / 钥匙门。只读取游戏进程内存，不注入 DLL、不修改游戏文件或存档。
 - **Cheat Engine 修改器**：Cheat Engine 7.6 `.CT` 表，基于跨重启稳定的模块静态基址，支持生命、护甲、四类弹药、全部武器解锁（含 Dawn of the Machine 的超级斧与激光炮）。
+- **附带 Skill**：面向二次开发的 `cheat-engine-trainer` Quake Enhanced 专用副本，记录静态地址、玩家字段、`items` 位掩码、Dawn 新武器与 CE Lua 验证模板。
 
 > 仅用于单人离线游戏与学习交流，请自备正版游戏。本仓库不包含游戏本体、`progs.dat`、反编译源码或任何游戏资源文件。本项目与 id Software、Bethesda、ZeniMax、MachineGames 无关联。
 
@@ -16,6 +17,7 @@
 | `radar-mod/README.md` | 内存依据、实体判定规则、颜色状态机、配置项、验证记录与已知限制 |
 | `cheat-table/Quake Enhanced 修改器.CT` | Cheat Engine 7.6 修改表，含 `id1` 与 `mg3` 支持（30 条记录） |
 | `cheat-table/使用说明.md` | 修改器功能、静态基址链、偏移、武器解锁位掩码与验证记录 |
+| `skill/cheat-engine-trainer/` | 附带 skill（仅保留 Quake Enhanced 相关内容）：静态地址、`items` 位掩码、Dawn 更新、CE Lua 自动化模板 |
 | `LICENSE` | GNU GPL-3.0 |
 
 ## 雷达 Mod
@@ -86,6 +88,14 @@
 
 完整功能说明、偏移表与验证记录见 [`cheat-table/使用说明.md`](cheat-table/使用说明.md)。
 
+## 附带 Skill（二次开发用）
+
+`skill/cheat-engine-trainer/` 是面向二次开发的 agent skill；只用于使用修改器时不需要安装它。GitHub 仓库里的副本已整理为**仅保留 Quake Enhanced 相关内容**，并补充了 Dawn of the Machine 更新后的实测结论：
+
+- `SKILL.md`：Quake Enhanced x64（`id1` + `mg3`）的基本事实、静态基址槽 `+0x16BC1E0`、玩家字段偏移、`items` 位掩码、Dawn 新武器（Super Axe / Mjolnir `0x0080`、Laser Cannon `0x800000`）、修改与验证流程、已知坑。
+- `references/worked_example_quake.md`：完整的实测案例、`id1` / `mg3` 双模式回归结果、CE 7.6 验证记录，以及 `mg3` 钥匙/门实体补充（仅银/金两色钥匙、无全局固定颜色顺序；`map4` 共用钥匙卡、`map6` 双钥匙计数门、`map5`/`map7` 同色多阶段）。
+- `references/ce_lua_automation.md`：CE 7.6 下 autorun 构建 `.CT`、一键 AA+Lua 脚本、武器解锁 250ms 补写脚本、加载与验证模板；示例静态槽已统一更新为 `0x16BC1E0`，`items` 掩码按 Float 写入并已更新至 `0x80FFFF` / `0x8010FF`。
+
 ## 验证状态
 
 - **CE 修改器**：已在 Cheat Engine 7.6 内重新加载并验证 30 条记录；`id1 start` 与 `mg3 start` 均确认 `quake_x64_steam.exe+0x16BC1E0` 解析到玩家实体，主一键项、武器解锁持续补写、取消后停止补写及数值恢复均已实测。
@@ -93,7 +103,7 @@
 
 ## 许可协议
 
-本项目原创的雷达 Mod 源码与二进制、Cheat Engine 表、文档均采用 **GNU General Public License v3.0（GPL-3.0-only）**，完整条款见 [`LICENSE`](LICENSE)。
+本项目原创的雷达 Mod 源码与二进制、Cheat Engine 表、附带 skill 与文档均采用 **GNU General Public License v3.0（GPL-3.0-only）**，完整条款见 [`LICENSE`](LICENSE)。
 
 ## 免责声明
 
